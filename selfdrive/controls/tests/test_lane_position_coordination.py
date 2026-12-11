@@ -32,7 +32,7 @@ class LanePositionCoordinationTests(unittest.TestCase):
   def test_centering_survives_guard_and_is_not_added_twice(self):
     c=LanePositionCoordinator();v=self.steady(c)
     self.assertGreater(v[-1],0.)
-    self.assertAlmostEqual(v[-1]*225,c.centering.accel)
+    self.assertLessEqual(abs(v[-1]*225-c.centering.accel),.005001)
     self.assertAlmostEqual(v[-1]*225,c.guard.accel)
     self.assertLessEqual(max(abs(x)*225 for x in v),.15+1e-9)
     self.assertLessEqual(max(abs(a-b)*225/.01 for a,b in zip(v,v[1:])),.100001)

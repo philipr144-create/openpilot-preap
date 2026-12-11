@@ -117,7 +117,7 @@ class LaneClearanceGuard:
       self.guard_owned = True
     # Preserve the existing gentle centering slew in ordinary lane keeping.
     # Clearance corrections retain their existing faster application/release.
-    max_jerk = 0.10 if centering_active and not self.guard_owned else self.MAX_JERK
+    max_jerk = 0.10 if centering_active and not self.guard_owned and self.reason != 'stale model' else self.MAX_JERK
     self.accel += clip(target - self.accel, -max_jerk * dt, max_jerk * dt)
     if self.guard_owned and not self.preference_constrained and abs(self.accel - target) < 1e-6:
       self.guard_owned = False

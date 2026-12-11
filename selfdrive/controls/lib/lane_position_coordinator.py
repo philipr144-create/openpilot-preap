@@ -23,7 +23,13 @@ class LanePositionCoordinator:
     centering = self.centering.update(
       model, speed, curvature, enabled=centering_enabled, active=active,
       healthy=healthy, overriding=overriding or maneuver, strength=strength,
-      offset_setting=offset_setting, dt=dt)
+      offset_setting=offset_setting, dt=dt,
+      clearance_bound=(self.guard.HALF_WIDTH + self.guard.CLEARANCE) if guard_enabled else None,
+      integral_enabled=(guard_enabled and self.guard.good_time >= self.guard.QUALIFY_TIME
+                        and self.guard.reason in ('clear', 'correcting', 'limited')),
+      integral_allowed=(guard_enabled and self.guard.good_time >= self.guard.QUALIFY_TIME
+                        and not self.guard.preference_constrained
+                        and not self.guard.preferred_fallback and not self.guard.limited))
     preferred_accel = centering * speed**2 if math.isfinite(speed) else 0.0
     combined = self.guard.update(
       model, speed, curvature, enabled=guard_enabled, active=active,
