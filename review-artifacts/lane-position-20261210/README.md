@@ -1,7 +1,9 @@
-# Lane-position trial candidate
+# Lane-position trial and native-message regression
 
-The parent commit is the code-only installed-device backup before this trial. The candidate adds slow integral feedback inside the existing centering acceleration limit, using a guard-feasible integral setpoint. Existing proportional/heading response, clearance, lead, confidence, curve and maneuver gates are preserved. Stale-model preference uses the existing faster guard fade.
+The original candidate introduced a runtime TypeError by slicing a capnp DynamicListReader. The December 11 correction replaces that slice with integer indexing without changing thresholds or control policy.
 
-Validation before installation: 14 coordinator tests and 47 focused checks passed; 2,170 recorded geometry frames were compared; four synthetic feedback cases passed. Recorded geometry checks are per-frame comparisons, not a stateful neural-model or vehicle replay. Physical lane placement and faint-line assistance remain unvalidated.
+The archived failed implementation reproduces the exact error with a real cereal reader. The corrected implementation passes 4 native reader/builder tests and 14 lane/turn coordinator tests, plus 47 focused checks. These are not whole-controlsd or closed-loop vehicle validation.
 
-The two analysis scripts are archival harnesses. They expect sibling current/ and candidate/ source captures; populate those from the parent backup and this branch to reproduce them. No drive recordings or private runtime configuration are included.
+The candidate keeps bounded integral feedback, the existing proportional/heading response and the existing clearance and steering limits. Faint-line assistance remains excluded.
+
+Historical geometry comparison: 2,170 frames. Synthetic feedback: four cases. The supplied analysis harnesses expect current/ and candidate/ source captures reconstructed from the pre-trial backup and this branch. No private drive data is included.

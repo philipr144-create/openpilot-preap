@@ -92,7 +92,7 @@ class LaneCenteringAssist:
     # preference. Drop memory on uncertain geometry/turns/driver handover.
     # This does not increase the existing total accel or jerk limits.
     qualified = self.good_time >= 0.5 and integral_enabled and strength in (1, 2, 3)
-    if qualified and min(model.laneLineProbs[1:3]) >= 0.95:
+    if qualified and min(model.laneLineProbs[1], model.laneLineProbs[2]) >= 0.95:
       delta_i = self.INTEGRAL_GAIN * self.position_error * dt
       if integral_allowed and (abs(target + self.integral_accel) < self.MAX_ACCEL or delta_i * (target + self.integral_accel) < 0):
         self.integral_accel = clip(self.integral_accel + delta_i,
