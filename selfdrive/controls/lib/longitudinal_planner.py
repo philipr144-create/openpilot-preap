@@ -1501,29 +1501,14 @@ class LongitudinalPlanner:
                   and not normal_stop_active and not force_slow_decel and not corner_braking)
         if moving_entry is not None:
           previous = moving_entry
-        handoff_priority = self.handoff_reason
-        if (has_lead and self.handoff_reason in ('LEAD_BRAKING', 'STRONG_BRAKING')
-            and output_a_target_mpc > -2.2 and not self.output_should_stop and not normal_stop_active):
-          lead1 = sm['radarState'].leadOne
-          lead2 = getattr(sm['radarState'], 'leadTwo', None)
-          urgent_lead = False
-          for _ld in (lead1, lead2):
-            if _ld is not None and getattr(_ld, 'status', False):
-              _d = float(getattr(_ld, 'dRel', 0.0))
-              _vr = float(getattr(_ld, 'vRel', 0.0))
-              _ttc = _d / max(0.1, -_vr) if _vr < -0.1 else 99.0
-              if _d <= 20.0 or _ttc <= 3.2:
-                urgent_lead = True
-                break
-          if not urgent_lead:
-            handoff_priority = 'LEAD_SOFT'
+        # Do not downgrade selected braking authority using a second lead heuristic.
+        # Comfort shaping remains available for ordinary cruise and brake release.
         output_a_target = self.cruise_smoother.update(
           output_a_target, previous, self.dt, personality, v_ego, v_cruise,
           sm['carState'].aEgo, accel_clip[0], accel_clip[1], self.handoff_reason,
           capture=effective_allow_throttle and not has_lead and not self.output_should_stop
           and not normal_stop_active and not force_slow_decel and not corner_braking,
-          grade_support=max(0., grade_requested_add),
-          handoff_priority=handoff_priority)
+          grade_support=max(0., grade_requested_add))
         self.propulsion_allowed = self.propulsion_allowed or output_a_target > 0.
       else:
         self.cruise_smoother.reset()
