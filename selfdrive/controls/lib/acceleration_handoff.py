@@ -45,8 +45,6 @@ def handoff_acceleration(request, previous, dt, personality, lower, upper, prior
   if target < previous:
     if priority == 'ORDINARY':
       value = max(target, previous - decel * dt)
-    elif priority == 'LEAD_SOFT':
-      value = max(target, previous - 3.0 * dt)
     else:
       value = target
   elif previous < 0.:
@@ -193,8 +191,7 @@ class UnifiedCruiseSmoother:
     self.filtered_accel = None
 
   def update(self, request, previous, dt, personality, speed, cruise, accel,
-             lower, upper, priority='ORDINARY', capture=True, grade_support=0.,
-             handoff_priority=None):
+             lower, upper, priority='ORDINARY', capture=True, grade_support=0.):
     if (not all(math.isfinite(v) for v in (request, previous, dt, speed, cruise, accel, lower, upper))
         or not 0 < dt <= .1 or lower > upper):
       self.reset()
@@ -225,9 +222,8 @@ class UnifiedCruiseSmoother:
       if speed > cruise + .5:
         request = min(request, 0.)
         priority = 'SPEED_CEILING'
-    eff_priority = priority if handoff_priority is None else handoff_priority
     return handoff_acceleration(
-      request, previous, dt, personality, lower, upper, eff_priority,
+      request, previous, dt, personality, lower, upper, priority,
       rise_jerk=rise, decel_jerk=decel)
 
 
