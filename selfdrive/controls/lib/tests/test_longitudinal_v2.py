@@ -98,7 +98,7 @@ class TestUnifiedHandoffV2(unittest.TestCase):
     )
     self.assertEqual(reason_curve, "SPEED_CEILING")
 
-  def test_smooth_capture_taper_and_lead_soft_slew(self):
+  def test_smooth_capture_taper_and_preserved_braking(self):
     smoother = UnifiedCruiseSmoother()
     prev = 0.25
     gaps = [0.6, 0.4, 0.2, 0.05]
@@ -111,13 +111,59 @@ class TestUnifiedHandoffV2(unittest.TestCase):
     self.assertLess(vals[-1], vals[0])
     self.assertGreaterEqual(vals[-1], 0.0)
 
-    # LEAD_SOFT slews cleanly at 3.0 m/s^3 while STOP and LEAD_BRAKING remain immediate
-    soft = handoff_acceleration(-1.0, 0.0, 0.05, 0, -3.5, 2.0, "LEAD_SOFT")
-    self.assertAlmostEqual(soft, -0.15)
+    # Legacy comfort label must not delay selected braking.
+    self.assertEqual(handoff_acceleration(-1.0, 0.0, 0.05, 0, -3.5, 2.0, "LEAD_SOFT"), -1.0)
     urgent = handoff_acceleration(-1.5, 0.0, 0.05, 0, -3.5, 2.0, "LEAD_BRAKING")
     self.assertEqual(urgent, -1.5)
     stop_val = handoff_acceleration(-2.5, 0.0, 0.05, 0, -3.5, 2.0, "STOP")
     self.assertEqual(stop_val, -2.5)
+
+
+  def test_selected_braking_is_not_delayed_by_comfort(self):
+    for personality in (0, 1, 2):
+      for priority in ("LEAD_BRAKING", "STRONG_BRAKING", "STOP", "FORCE_DECEL",
+                       "INVALID_INPUT", "PLANNED_MODEL_BRAKING", "UNPROVEN_MODEL_BRAKING",
+                       "CORNER_BRAKING", "SPEED_CEILING"):
+        with self.subTest(personality=personality, priority=priority):
+          s = UnifiedCruiseSmoother()
+          value = s.update(-1.2, .4, .05, personality, 25., 25., .2,
+                           -2.5, .8, priority, capture=False, grade_support=.35)
+          self.assertEqual(value, -1.2)
+          released = s.update(.4, value, .05, personality, 25., 25., 0.,
+                              -2.5, .8, priority, capture=False)
+          self.assertGreater(released, value)
+          self.assertLess(released, 0.)
+
+  def test_internal_overspeed_priority_survives_capture(self):
+    s = UnifiedCruiseSmoother()
+    self.assertEqual(s.update(.2, .4, .05, 0, 26., 25., .2,
+                              -2.5, .8, "ORDINARY", capture=True), 0.)
+
+  def test_ordinary_hill_support_and_hard_bounds_preserved(self):
+    s = UnifiedCruiseSmoother()
+    without_grade = s.update(.2, 0., .05, 0, 25., 25., 0., -2.5, .8)
+    s.reset()
+    with_grade = s.update(.2, 0., .05, 0, 25., 25., 0., -2.5, .8,
+                          grade_support=.2)
+    self.assertEqual(without_grade, 0.)
+    self.assertGreater(with_grade, 0.)
+    self.assertLessEqual(s.update(.8, .7, .05, 0, 20., 25., 0.,
+                                  -2.5, .1), .1)
+
+  def test_planner_has_no_second_braking_priority_override(self):
+    import ast
+    import inspect
+    import textwrap
+    from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(LongitudinalPlanner.update)))
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+             and ast.unparse(n.func) == "self.cruise_smoother.update"]
+    self.assertEqual(len(calls), 1)
+    self.assertEqual(ast.unparse(calls[0].args[9]), "self.handoff_reason")
+    self.assertNotIn("handoff_priority", [kw.arg for kw in calls[0].keywords])
+    self.assertFalse(any(isinstance(n, ast.Constant) and n.value == "LEAD_SOFT"
+                         for n in ast.walk(tree)))
 
 
 class TestLongControlV2(unittest.TestCase):
