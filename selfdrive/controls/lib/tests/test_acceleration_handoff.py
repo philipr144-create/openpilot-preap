@@ -84,6 +84,23 @@ class PlannerHandoff(unittest.TestCase):
     self.assertLessEqual(value,.2)
     self.assertGreater(value,0.)
 
+  def test_selected_lead_braking_does_not_get_comfort_downgrade(self):
+    # Use the actual planner handoff with the existing mocked MPC fixture.
+    # A distant, currently slow-closing lead can already be braking hard.
+    # The selected negative request must not get reclassified by a second
+    # distance/TTC heuristic after MPC/model arbitration.
+    for experimental in (False, True):
+      with self.subTest(experimental=experimental):
+        self.prepare()
+        self.sm['selfdriveState'].experimentalMode = experimental
+        lead = self.sm['radarState'].leadOne
+        lead.status = True
+        lead.dRel, lead.vRel, lead.aLeadK = 45., -2., -3.
+        self.plan.return_value = (-1.2, False)
+        self.assertEqual(self.tick(), -1.2)
+        self.assertEqual(self.p.handoff_reason, 'LEAD_BRAKING')
+        lead.status = False
+
   def test_stop_interrupts_and_driver_override_restarts_gently(self):
     self.prepare();self.sm['modelV2'].action.shouldStop=True
     self.plan.return_value=(-2.5,True)
