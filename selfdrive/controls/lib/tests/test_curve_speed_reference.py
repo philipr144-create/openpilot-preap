@@ -83,12 +83,14 @@ class PlannerReference(unittest.TestCase):
          pcmCruise=False,steerRatio=15.,wheelbase=2.96,longitudinalActuatorDelay=.4,vEgoStopping=.1)
     class SM(dict):
       def all_checks(self, service_list=None): return True
-    sm=SM(carState=N(vEgo=55*MPH,vCruise=55*MPH*3.6,standstill=False,aEgo=0.,steeringAngleDeg=0.,gasPressed=False,brakePressed=False),
+    sm=SM(carState=N(vEgo=55*MPH,vCruise=55*MPH*3.6,standstill=False,aEgo=0.,steeringAngleDeg=0.,gasPressed=False,brakePressed=False,pedalLongActive=False),
           carControl=N(orientationNED=[],longActive=False),controlsState=N(longControlState=lp.LongCtrlState.pid,forceDecel=False),
           liveParameters=N(angleOffsetDeg=0.),radarState=N(leadOne=N(status=False),leadTwo=N(status=False)),
           selfdriveState=N(enabled=True,personality=2,experimentalMode=False),
-          modelV2=N(position=N(x=[]),meta=N(disengagePredictions=N(gasPressProbs=[])),
+          modelV2=N(frameId=0,leadsV3=[],position=N(x=[]),meta=N(disengagePredictions=N(gasPressProbs=[])),
                     action=N(desiredAcceleration=0.,shouldStop=False)))
+    sm.seen=dict.fromkeys(sm,True)
+    sm.logMonoTime=dict.fromkeys(sm,10_000_000_000)
     with tempfile.TemporaryDirectory() as tmp, patch.object(lp,'Params') as params, \
          patch.object(lp,'LongitudinalMpc') as factory, patch.object(lp,'CornerAssist') as corner, \
          patch.object(lp,'read_snapshot',return_value=None), \
@@ -98,6 +100,9 @@ class PlannerReference(unittest.TestCase):
       params.return_value.get_bool.side_effect=lambda key:key=='NAPMapDrivingAssist'
       params.return_value.get.return_value=None
       mpc=factory.return_value
+      mpc.x_sol=np.zeros((len(lp.T_IDXS_MPC),3))
+      corner.return_value.speed_braking_limit=None
+      corner.return_value.turn_plan.owner='none'
       mpc.v_solution=np.full(len(lp.T_IDXS_MPC),20.)
       mpc.a_solution=np.zeros(len(lp.T_IDXS_MPC))
       mpc.j_solution=np.zeros(len(lp.T_IDXS_MPC)-1);mpc.crash_cnt=0

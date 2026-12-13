@@ -1,7 +1,6 @@
 """Regressions from routes 377/379 and combined transitions; never transmits CAN."""
 import unittest
 from types import SimpleNamespace as N
-from unittest.mock import patch
 from openpilot.selfdrive.controls.lib.longcontrol import StopRelease, update_preap_feedback, LongCtrlState
 from openpilot.selfdrive.controls.lib.acceleration_handoff import UnifiedCruiseSmoother
 from openpilot.selfdrive.controls.tests.test_preap_longcontrol import setup_controller
@@ -135,25 +134,23 @@ class PlannerPath(unittest.TestCase):
     self.prepare();self.sm['carState'].vEgo=10.
     self.sm['modelV2'].velocity.x=[10.]*5
     ctl,cs=setup_controller();cs.vEgo=10.;cs.aEgo=0.
-    with patch('opendbc.car.tesla.preap.virtual_das.get_zero_torque') as zero:
-      zero.return_value.get.return_value=0.
-      actuator=VirtualDAS(dt=.02);previous_actuator=0.
-      for i in range(400):
-        self.sm['selfdriveState'].experimentalMode=bool((i//40)%2)
-        personality=1 if (i//80)%2 else 2
-        self.sm['selfdriveState'].personality=personality
-        target=.2 if (i//100)%2==0 else 0.
-        self.sm['modelV2'].action.desiredAcceleration=target
-        self.plan.return_value=(target,False)
-        previous=self.p.output_a_target;planned=self.tick()
-        self.assertLessEqual(abs(planned-previous),.02500001)
-        for _ in range(5):
-          command=ctl.update(True,cs,planned,False,(-2.5,2.5))
-        actuator.update(command,cs.vEgo,actuator.prev_pedal_di,personality=personality)
-        actual_command=actuator.jerk_limiter.a_limited
-        self.assertTrue(math.isfinite(actuator.prev_pedal_di))
-        self.assertLessEqual(abs(actual_command-previous_actuator),.05000001)
-        previous_actuator=actual_command
+    actuator=VirtualDAS(dt=.02);previous_actuator=0.
+    for i in range(400):
+      self.sm['selfdriveState'].experimentalMode=bool((i//40)%2)
+      personality=1 if (i//80)%2 else 2
+      self.sm['selfdriveState'].personality=personality
+      target=.2 if (i//100)%2==0 else 0.
+      self.sm['modelV2'].action.desiredAcceleration=target
+      self.plan.return_value=(target,False)
+      previous=self.p.output_a_target;planned=self.tick()
+      self.assertLessEqual(abs(planned-previous),.02500001)
+      for _ in range(5):
+        command=ctl.update(True,cs,planned,False,(-2.5,2.5))
+      actuator.update(command,cs.vEgo,actuator.prev_pedal_di,personality=personality)
+      actual_command=actuator.jerk_limiter.a_limited
+      self.assertTrue(math.isfinite(actuator.prev_pedal_di))
+      self.assertLessEqual(abs(actual_command-previous_actuator),.05000001)
+      previous_actuator=actual_command
 
   def test_coast_preference_is_not_negative_physical_cap(self):
     self.prepare();self.sm['carState'].vEgo=10.;self.sm['modelV2'].velocity.x=[10.]*5

@@ -94,7 +94,7 @@ class PitchReference(unittest.TestCase):
   p._settings=('on',True,.04);self.assertEqual(p.update([0.,.1,0.],25.,.05,allowed=True),0.);self.assertFalse(p.armed)
  def test_verification_requires_bounded_finite_reference(self):
   with tempfile.TemporaryDirectory() as d:
-   path=Path(d)/'settings.json';p=PitchGradeAssist(params=N(get=lambda *a,**k:2),verification_file=path,start_watcher=False)
+   path=Path(d)/'settings.json';p=PitchGradeAssist(params=N(get=lambda *a,**k:2, get_bool=lambda k: k=="NAPPredictiveGrade"),verification_file=path,start_watcher=False)
    for offset in [None,float('nan'),.2,True]:
     path.write_text(json.dumps(dict(pitch_assist_verified=True,pitch_reference_offset_rad=offset)));p.refresh_settings();p.reset();self.assertFalse(p.armed)
    path.write_text(json.dumps(dict(pitch_assist_verified=True,pitch_reference_offset_rad=.03)));p.refresh_settings();p.reset();self.assertTrue(p.armed)

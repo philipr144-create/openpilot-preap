@@ -107,13 +107,17 @@ def test_sustained_rolling_stop_can_forecast_departure_after_slow_roll():
 
 
 def test_normal_planner_honors_sustained_rolling_approach_without_stop_flag():
- t=TestNormalPlannerStops();t.setUp()
- m=rolling_stop();t.sm['modelV2'].action=m.action;t.sm['modelV2'].velocity=m.velocity
- t.plan.return_value=(.4,False)
- with patch.object(lp,'normal_model_stop_enabled',return_value=True):
-  for _ in range(5):t.tick()
-  assert t.tick()==-.7
-  assert t.p.normal_model_stop.active
-  assert not t.p.output_should_stop
-  t.sm['carState'].gasPressed=True;t.tick()
-  assert not t.p.normal_model_stop.active
+ t=TestNormalPlannerStops()
+ try:
+  t.setUp()
+  m=rolling_stop();t.sm['modelV2'].action=m.action;t.sm['modelV2'].velocity=m.velocity
+  t.plan.return_value=(.4,False)
+  with patch.object(lp,'normal_model_stop_enabled',return_value=True):
+   for _ in range(5):t.tick()
+   assert t.tick()==-.7
+   assert t.p.normal_model_stop.active
+   assert not t.p.output_should_stop
+   t.sm['carState'].gasPressed=True;t.tick()
+   assert not t.p.normal_model_stop.active
+ finally:
+  t.doCleanups()

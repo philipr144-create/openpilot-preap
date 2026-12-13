@@ -11,6 +11,17 @@ from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPl
 from openpilot.selfdrive.controls.radard import _LEAD_ACCEL_TAU
 
 
+class PlantInputs(dict):
+  """Synthetic messages produced together on each simulation tick."""
+  def __init__(self, messages):
+    super().__init__(messages)
+    self.logMonoTime = dict.fromkeys(self, time.monotonic_ns())
+    self.seen = dict.fromkeys(self, True)
+
+  def all_checks(self, service_list=None):
+    return all(name in self for name in (service_list or self))
+
+
 class Plant:
   messaging_initialized = False
 
@@ -134,7 +145,7 @@ class Plant:
           'selfdriveState': ss.selfdriveState,
           'liveParameters': lp.liveParameters,
           'modelV2': model.modelV2}
-    self.planner.update(sm)
+    self.planner.update(PlantInputs(sm))
     self.acceleration = self.planner.output_a_target
     self.speed = self.speed + self.acceleration * self.ts
     self.should_stop = self.planner.output_should_stop

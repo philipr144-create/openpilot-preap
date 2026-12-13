@@ -218,7 +218,8 @@ class Controls:
       self.LoC.reset()
 
     # accel PID loop
-    pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
+    cruise_speed = CS.vCruise * CV.KPH_TO_MS if math.isfinite(CS.vCruise) else CS.vEgo
+    pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, cruise_speed)
     if not hasattr(self, 'normal_cruise_smoothing_enabled') or self.sm.frame % 100 == 0:
       self.normal_cruise_smoothing_enabled = self.params.get_bool("NAPAdaptiveAccel")
       try:
@@ -228,7 +229,7 @@ class Controls:
         self.nap_hill_feedback_enabled = False
     cruise_capture_speed = None
     if (self.CP.carFingerprint == "TESLA_MODEL_S_PREAP"
-        and self.normal_cruise_smoothing_enabled
+        and self.normal_cruise_smoothing_enabled and math.isfinite(CS.vCruise)
         and CC.longActive and not CS.gasPressed and not CS.brakePressed
         and long_plan.allowThrottle and not long_plan.hasLead and not long_plan.shouldStop
         and not model_v2.action.shouldStop

@@ -547,6 +547,9 @@ class LongitudinalPlanner:
     self.CP = CP
     self.mpc = LongitudinalMpc(dt=dt)
     self.fcw = False
+    # Diagnostics are also published on platforms without the Pre-AP handoff.
+    self.handoff_reason = 'OFF'
+    self.last_cruise_ceiling = None
     self.dt = dt
     # Raw model gas/throttle probability permission.
     self.allow_throttle = True
@@ -875,11 +878,9 @@ class LongitudinalPlanner:
       experimental_coast_accel = get_coast_accel(0.0)
 
     v_ego = sm['carState'].vEgo
-    v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
-    # Always rebuild ceilings from the driver setting, never prior slowed speed.
-    driver_cruise_speed = v_cruise_kph * CV.KPH_TO_MS
-    v_cruise = driver_cruise_speed
-    v_cruise_initialized = sm['carState'].vCruise != V_CRUISE_UNSET
+    cruise_kph = sm['carState'].vCruise
+    cruise_finite = math.isfinite(cruise_kph)
+    v_cruise_initialized = cruise_kph != V_CRUISE_UNSET
 
     long_control_off = sm['controlsState'].longControlState == LongCtrlState.off
     force_slow_decel = sm['controlsState'].forceDecel
@@ -888,6 +889,22 @@ class LongitudinalPlanner:
     reset_state = long_control_off if self.CP.openpilotLongitudinalControl else not sm['selfdriveState'].enabled
     # PCM cruise speed may be updated a few cycles later, check if initialized
     reset_state = reset_state or not v_cruise_initialized
+
+    # Keep the unset sentinel and normal engagement semantics separate from a
+    # corrupt speed. Never pass NaN/Inf into the MPC obstacle or drop a lead.
+    if reset_state:
+      self.last_cruise_ceiling = None
+    if cruise_finite:
+      driver_cruise_speed = min(cruise_kph, V_CRUISE_MAX) * CV.KPH_TO_MS
+      if not reset_state:
+        self.last_cruise_ceiling = driver_cruise_speed
+    else:
+      # No increase over measured speed or the last engaged driver ceiling.
+      # Map, stop, curve and lead constraints still apply below.
+      driver_cruise_speed = min(max(0., v_ego), V_CRUISE_MAX * CV.KPH_TO_MS)
+      if self.last_cruise_ceiling is not None:
+        driver_cruise_speed = min(driver_cruise_speed, self.last_cruise_ceiling)
+    v_cruise = driver_cruise_speed
 
     # No change cost when user is controlling the speed, or when standstill
     prev_accel_constraint = not (reset_state or sm['carState'].standstill)
@@ -968,7 +985,7 @@ class LongitudinalPlanner:
       sm['modelV2'], v_ego, driver_cruise_speed,
       enabled=self._is_preap and self.nap_adaptive_accel,
       valid=sm.all_checks(service_list=['modelV2', 'carState', 'radarState']),
-      blocked=reset_state or sm['carState'].gasPressed or getattr(sm['carState'], 'brakePressed', False)
+      blocked=not cruise_finite or reset_state or sm['carState'].gasPressed or getattr(sm['carState'], 'brakePressed', False)
       or getattr(sm['carState'], 'brake', 0.0) > 0.0
       or force_slow_decel or self.normal_model_stop.active
       or planning_has_lead
@@ -1397,7 +1414,7 @@ class LongitudinalPlanner:
     # Hill support is one bounded REQUEST before the common final handoff.
     # It cannot bypass the smoothing used by leads, curves and cruise.
     grade_base_accel = float(output_a_target)
-    grade_enabled = self._is_preap and (self.nap_predictive_grade or self.nap_v9e_toggle.read())
+    grade_enabled = cruise_finite and self._is_preap and (self.nap_predictive_grade or self.nap_v9e_toggle.read())
     grade_forecast = None
     if grade_enabled:
       grade_forecast = assess_grade_forecast(sm['modelV2'], v_ego)
@@ -1464,7 +1481,7 @@ class LongitudinalPlanner:
         request=0., speed=0., cruise=0., accel=0., lower=0., upper=0.,
         personality=personality, priority='OFF', capture=False)
       if handoff_active:
-        valid = sm.all_checks(service_list=['carState', 'modelV2', 'radarState'])
+        valid = cruise_finite and sm.all_checks(service_list=['carState', 'modelV2', 'radarState'])
         if sm['selfdriveState'].experimentalMode:
           self.handoff_reason = braking_priority(
             sm['modelV2'], v_ego, output_a_target, output_a_target_mpc,
@@ -1523,6 +1540,10 @@ class LongitudinalPlanner:
     # common handoff. It never restores steering or positive turn propulsion.
     if self._is_preap and self.corner_assist.speed_braking_limit is not None:
       output_a_target = min(output_a_target, self.corner_assist.speed_braking_limit)
+    if not cruise_finite:
+      # No recovery, smoothing or stale positive request may mask MPC braking.
+      output_a_target = min(output_a_target, output_a_target_mpc, 0.)
+      self.propulsion_allowed = False
     self.output_a_target = np.clip(output_a_target, accel_clip[0], accel_clip[1])
     if self._is_preap:
       (self.coordinated_turn_propulsion if getattr(self, "_previous_coordination", False) else self.turn_propulsion).publish(time.monotonic(), self.output_a_target,

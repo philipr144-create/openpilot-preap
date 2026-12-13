@@ -12,7 +12,7 @@ def setup_controller(fingerprint="TESLA_MODEL_S_PREAP"):
          stopAccel=-2.5, stoppingDecelRate=2.5, startAccel=.5,
          longitudinalTuning=N(kpBP=[0., 3., 6., 35.], kpV=[0., 0., 0., 0.],
                               kiBP=[0., 3., 6., 35.], kiV=[.04, .06, .10, .15]))
-  cs = N(vEgo=31., aEgo=0., brakePressed=False, cruiseState=N(standstill=False))
+  cs = N(vCruise=112., vEgo=31., aEgo=0., brakePressed=False, cruiseState=N(standstill=False))
   return LongControl(cp), cs
 
 

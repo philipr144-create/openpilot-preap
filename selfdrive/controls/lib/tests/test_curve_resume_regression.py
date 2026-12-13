@@ -66,11 +66,9 @@ def test_throttle_release_cannot_engage_lateral_only_without_brake_pause():
 
 
 def test_full_regen_survives_actual_engage_grace_and_negative_jerk_limiter():
-  with patch.object(cc,'nap_conf') as conf, patch.object(cc,'get_zero_torque') as zero, \
-       patch('opendbc.car.tesla.preap.virtual_das.get_zero_torque') as vz, \
+  with patch.object(cc,'nap_conf') as conf, \
        patch.object(cc,'get_preap_personality',return_value=2):
     conf.use_pedal=True;conf.pedal_factor=1.;conf.di_to_pedal.side_effect=lambda x:x
-    zero.return_value.get.return_value=0.;vz.return_value.get.return_value=0.
     controller=cc.PreAPLongController()
     cs=N(cruiseEnabled=True,enableLongControl=True,pedal_interceptor_value=0.,pedal_timeout=False,
          cruise_buttons=0,prev_cruise_buttons=0,pedal=N(torque_level=0.),out=N(vEgo=5.,aEgo=0.,gasPressed=False))

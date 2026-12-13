@@ -213,13 +213,16 @@ class PlannerIntegration(unittest.TestCase):
           pcmCruise=False, steerRatio=15.,wheelbase=2.96,longitudinalActuatorDelay=.4,vEgoStopping=.1)
     class SM(dict):
       def all_checks(self,service_list=None): return True
-    sm=SM(carState=NS(vEgo=speed,vCruise=cruise,standstill=speed==0.,aEgo=0.,steeringAngleDeg=0.,gasPressed=False,brakePressed=False),
+    sm=SM(carState=NS(vEgo=speed,vCruise=cruise,standstill=speed==0.,aEgo=0.,steeringAngleDeg=0.,gasPressed=False,brakePressed=False,pedalLongActive=False),
           carControl=NS(orientationNED=[],longActive=False),controlsState=NS(longControlState=lp.LongCtrlState.pid,forceDecel=False),
           liveParameters=NS(angleOffsetDeg=0.),radarState=NS(leadOne=NS(status=False),leadTwo=NS(status=False)),
           selfdriveState=NS(enabled=True,personality=2,experimentalMode=experimental),
-          modelV2=NS(position=NS(x=[]),meta=NS(disengagePredictions=NS(gasPressProbs=[])),
+          modelV2=NS(frameId=0,leadsV3=[],position=NS(x=[]),meta=NS(disengagePredictions=NS(gasPressProbs=[])),
                      action=NS(desiredAcceleration=-1.5,shouldStop=model_stop)))
-    with patch.object(lp,'Params') as params, patch.object(lp,'LongitudinalMpc') as factory, \
+    sm.seen=dict.fromkeys(sm,True)
+    sm.logMonoTime=dict.fromkeys(sm,10_000_000_000)
+    # Exercise the map master switch with the separate mapped-stop option on.
+    with patch.object(lp,'mapped_stop_setting_enabled',return_value=True), patch.object(lp,'Params') as params, patch.object(lp,'LongitudinalMpc') as factory, \
          patch.object(lp,'CornerAssist') as corner, patch.object(lp,'read_snapshot') as read, \
          patch.object(lp,'map_curve_speed_cap',return_value=None), \
          patch.object(lp,'navigation_speed_cap',return_value=None), \
@@ -228,6 +231,9 @@ class PlannerIntegration(unittest.TestCase):
       params.return_value.get_bool.side_effect=lambda key: key=='NAPMapDrivingAssist' and map_enabled
       params.return_value.get.return_value=None
       mpc=factory.return_value
+      mpc.x_sol=np.zeros((len(lp.T_IDXS_MPC),3))
+      corner.return_value.speed_braking_limit=None
+      corner.return_value.turn_plan.owner='none'
       mpc.v_solution=np.full(len(lp.T_IDXS_MPC),speed)
       mpc.a_solution=np.full(len(lp.T_IDXS_MPC),-1.)
       mpc.j_solution=np.zeros(len(lp.T_IDXS_MPC)-1);mpc.crash_cnt=0

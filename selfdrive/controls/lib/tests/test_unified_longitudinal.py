@@ -24,7 +24,7 @@ def cp():
 
 
 def cs(accel=0.):
-  return N(vEgo=11.176,aEgo=accel,brakePressed=False,cruiseState=N(standstill=False))
+  return N(vCruise=40.,vEgo=11.176,aEgo=accel,brakePressed=False,cruiseState=N(standstill=False))
 
 
 @pytest.mark.parametrize('target,measured,integral',[(.250,-.431,.221),(.301,-.480,.221),(.348,-.370,.221),(.363,-.210,.221)])

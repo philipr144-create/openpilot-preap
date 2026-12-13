@@ -1,4 +1,5 @@
 """Offline planner/actuator transition regressions; no CAN output."""
+import time
 import unittest
 from contextlib import ExitStack
 from types import SimpleNamespace as N
@@ -47,16 +48,14 @@ class Policy(unittest.TestCase):
       self.assertEqual(limit_positive_accel(request,.4,10.,2,.05),request)
 
   def test_actuator_rise_and_braking(self):
-    with patch('opendbc.car.tesla.preap.virtual_das.get_zero_torque') as zero:
-      zero.return_value.get.return_value=0.
-      for p,rise in ((2,2.5),(1,2.5),(0,2.5)):
-        vdas=VirtualDAS(dt=.02)
-        for i in range(20):
-          vdas.update(2.,10.,vdas.prev_pedal_di,personality=p)
-          self.assertAlmostEqual(vdas.jerk_limiter.a_limited,(i+1)*rise*.02)
-        previous=vdas.jerk_limiter.a_limited
-        vdas.update(-2.,10.,vdas.prev_pedal_di,personality=p)
-        self.assertAlmostEqual(vdas.jerk_limiter.a_limited,previous-2.5*.02)
+    for p,rise in ((2,2.5),(1,2.5),(0,2.5)):
+      vdas=VirtualDAS(dt=.02)
+      for i in range(20):
+        vdas.update(2.,10.,vdas.prev_pedal_di,personality=p)
+        self.assertAlmostEqual(vdas.jerk_limiter.a_limited,(i+1)*rise*.02)
+      previous=vdas.jerk_limiter.a_limited
+      vdas.update(-2.,10.,vdas.prev_pedal_di,personality=p)
+      self.assertAlmostEqual(vdas.jerk_limiter.a_limited,previous-2.5*.02)
 
 class PlannerTransitions(unittest.TestCase):
   def setUp(self):
@@ -67,19 +66,25 @@ class PlannerTransitions(unittest.TestCase):
     self.mpc.v_solution=np.full(len(lp.T_IDXS_MPC),10.)
     self.mpc.a_solution=np.zeros(len(lp.T_IDXS_MPC));self.mpc.j_solution=np.zeros(len(lp.T_IDXS_MPC)-1)
     self.mpc.crash_cnt=0
-    mock('CornerAssist').return_value.apply.side_effect=lambda a,*args:a
+    self.mpc.x_sol=np.zeros((len(lp.T_IDXS_MPC),3))
+    corner=mock('CornerAssist').return_value
+    corner.apply.side_effect=lambda a,*args:a
+    corner.speed_braking_limit=None
+    corner.turn_plan.owner='none'
     mock('read_snapshot',return_value=None)
     self.plan=mock('get_accel_from_plan',return_value=(1.5,False))
     cp=N(brand='tesla',carFingerprint='TESLA_MODEL_S_PREAP',openpilotLongitudinalControl=True,
          pcmCruise=False,steerRatio=15.,wheelbase=2.96,longitudinalActuatorDelay=.4,vEgoStopping=.1)
     class SM(dict):
       def all_checks(self,service_list=None):return True
-    self.sm=SM(carState=N(vEgo=10.,vCruise=90.,standstill=False,aEgo=0.,steeringAngleDeg=0.,gasPressed=False),
-      carControl=N(orientationNED=[]),controlsState=N(longControlState=lp.LongCtrlState.pid,forceDecel=False),
-      liveParameters=N(angleOffsetDeg=0.),radarState=N(leadOne=N(status=False)),
+    self.sm=SM(carState=N(vEgo=10.,vCruise=90.,standstill=False,aEgo=0.,steeringAngleDeg=0.,gasPressed=False,brakePressed=False,pedalLongActive=True),
+      carControl=N(orientationNED=[],longActive=True),controlsState=N(longControlState=lp.LongCtrlState.pid,forceDecel=False),
+      liveParameters=N(angleOffsetDeg=0.),radarState=N(leadOne=N(status=False),leadTwo=N(status=False)),
       selfdriveState=N(enabled=True,personality=2,experimentalMode=False),
-      modelV2=N(position=N(x=[]),meta=N(disengagePredictions=N(gasPressProbs=[])),
+      modelV2=N(frameId=0,leadsV3=[],position=N(x=[]),meta=N(disengagePredictions=N(gasPressProbs=[])),
                 action=N(desiredAcceleration=1.,shouldStop=False)))
+    self.sm.seen=dict.fromkeys(self.sm,True)
+    self.sm.logMonoTime=dict.fromkeys(self.sm,time.monotonic_ns())
     self.p=lp.LongitudinalPlanner(cp)
     self.p.map_stop=N(consumed={}, update=lambda *a,**kw:(None,False))
 
@@ -161,12 +166,37 @@ class SolverIntegration(unittest.TestCase):
 
 
 class ControllerIntegration(unittest.TestCase):
+  def test_override_with_inactive_tick_preserves_braking_and_limits_positive_reentry(self):
+    from opendbc.car.tesla.preap import carcontroller as cc
+    with patch.object(cc, 'nap_conf') as conf:
+      conf.use_pedal = True
+      conf.pedal_factor = 1.
+      conf.di_to_pedal.side_effect = lambda value: value
+      for request in (1., -1.2):
+        with self.subTest(request=request):
+          cs = N(cruiseEnabled=True, enableLongControl=True, pedal_interceptor_value=0.,
+                 out=N(vEgo=10., aEgo=0., gasPressed=True), cruise_buttons=0,
+                 prev_cruise_buttons=0, pedal_timeout=False)
+          cc_msg = N(longActive=False, actuators=N(accel=request), orientationNED=[])
+          can = MagicMock()
+          controller = cc.PreAPLongController()
+          self.addCleanup(controller.vdas.pitch_assist.close)
+          controller.update(cc_msg, cs, 0, can, 0)
+          self.assertEqual(can.create_pedal_command.call_args.kwargs['enable'], 0)
+          cs.out.gasPressed = False
+          controller.update(cc_msg, cs, 2, can, 0)
+          cc_msg.longActive = True
+          controller.update(cc_msg, cs, 4, can, 0)
+          self.assertEqual(can.create_pedal_command.call_args.kwargs['enable'], 1)
+          self.assertAlmostEqual(controller.vdas.jerk_limiter.a_limited, min(request, .05))
+          controller.update(cc_msg, cs, 6, can, 0)
+          self.assertAlmostEqual(controller.vdas.jerk_limiter.a_limited, min(request, .10))
+
   def test_gas_override_and_recovery_keep_driver_authority(self):
     from opendbc.car.tesla.preap import carcontroller as cc
-    with patch.object(cc,'nap_conf') as conf, patch.object(cc,'get_zero_torque') as zero, \
+    with patch.object(cc,'nap_conf') as conf, \
          patch.object(cc,'get_preap_personality',return_value=2):
       conf.use_pedal=True;conf.pedal_factor=1.;conf.di_to_pedal.side_effect=lambda v:v
-      zero.return_value.get.return_value=0.
       cs=N(cruiseEnabled=True,enableLongControl=True,pedal_interceptor_value=0.,
            out=N(vEgo=10.,aEgo=0.,gasPressed=False),cruise_buttons=0,prev_cruise_buttons=0,
            pedal_timeout=False,pedal=N(torque_level=0.))

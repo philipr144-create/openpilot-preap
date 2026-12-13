@@ -173,9 +173,18 @@ class LongControl:
 
   def update(self, active, CS, a_target, should_stop, accel_limits, cruise_capture_speed=None, personality=None, hill_load_accel=None):
     """Update longitudinal control. This updates the state machine and runs a PID loop"""
+    is_preap = self.CP.carFingerprint == "TESLA_MODEL_S_PREAP"
+    # CarState can report a corrupt set speed between planner ticks. Preserve
+    # brake/hold authority and prevent stored positive trim from driving a launch.
+    if is_preap and not math.isfinite(CS.vCruise):
+      cruise_capture_speed = None
+      a_target = min(a_target, 0.)
+      accel_limits = (accel_limits[0], min(accel_limits[1], 0.))
+      self.pid.i = min(self.pid.i, 0.)
+      if active and self.stop_release.holding and CS.vEgo <= STOP_HOLD_SPEED:
+        should_stop = True
     self.pid.neg_limit = accel_limits[0]
     self.pid.pos_limit = accel_limits[1]
-    is_preap = self.CP.carFingerprint == "TESLA_MODEL_S_PREAP"
     # The caller supplies a capture speed only for fresh open-road cruise,
     # with no lead, stop, gas or brake ownership. Require actual speed loss
     # for a sustained interval before tracking a rising reference normally.

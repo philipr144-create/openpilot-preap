@@ -1,5 +1,6 @@
 """Offline Normal cruise capture regressions; no CAN transmission."""
 import ast
+import math
 from pathlib import Path
 import unittest
 from types import SimpleNamespace as N
@@ -160,25 +161,28 @@ class ControlsCaptureGate(unittest.TestCase):
     method = next(n for n in controls.body if isinstance(n, ast.FunctionDef) and n.name == 'state_control')
     start = next(i for i, n in enumerate(method.body)
                  if isinstance(n, ast.If) and 'normal_cruise_smoothing_enabled' in ast.unparse(n.test))
-    code = compile(ast.Module(body=method.body[start:start + 4], type_ignores=[]), '<controls capture gate>', 'exec')
+    end = next(i for i in range(start, len(method.body)) if 'self.LoC.update(' in ast.unparse(method.body[i]))
+    code = compile(ast.Module(body=method.body[start:end + 1], type_ignores=[]), '<controls capture gate>', 'exec')
     class SM(dict):
       frame = 1
       def all_checks(self, services):
         return True
-    for blocked in (None, 'experimental', 'lead', 'stop', 'permission', 'model_stop', 'non_preap', 'source', 'disabled'):
+    for blocked in (None, 'experimental', 'lead', 'stop', 'permission', 'model_stop', 'non_preap', 'source', 'disabled', 'invalid_speed'):
       with self.subTest(blocked=blocked):
         plan = N(aTarget=.1, shouldStop=blocked == 'stop', hasLead=blocked == 'lead',
                  allowThrottle=blocked != 'permission',
                  longitudinalPlanSource=log.LongitudinalPlan.LongitudinalPlanSource.lead1
                  if blocked == 'source' else log.LongitudinalPlan.LongitudinalPlanSource.cruise)
-        sm = SM(selfdriveState=N(experimentalMode=blocked == 'experimental'))
+        sm = SM(selfdriveState=N(experimentalMode=blocked == 'experimental', personality=1))
         calls = []
         def update(*args, **kwargs):
           calls.append(kwargs)
           return .1
         owner = N(CP=N(carFingerprint='OTHER' if blocked == 'non_preap' else 'TESLA_MODEL_S_PREAP'),
-                  sm=sm, params=N(get_bool=lambda key: blocked != 'disabled'), LoC=N(update=update))
-        env = dict(self=owner, CS=N(vCruise=72., gasPressed=False, brakePressed=False),
+                  sm=sm, params=N(get_bool=lambda key: blocked != 'disabled', get=lambda *a, **kw: 0),
+                  LoC=N(update=update))
+        env = dict(self=owner, math=math, CS=N(vCruise=math.nan if blocked == 'invalid_speed' else 72.,
+                                                 gasPressed=False, brakePressed=False),
                    CC=N(longActive=True), long_plan=plan, model_v2=N(action=N(shouldStop=blocked == 'model_stop')),
                    actuators=N(), pid_accel_limits=(-2.5, .8), log=log, CV=CV)
         exec(code, env)
